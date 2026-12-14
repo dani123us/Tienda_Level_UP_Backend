@@ -11,6 +11,30 @@ Frontend (React): https://github.com/dani123us/Tienda_Level_UP
 - MySQL 8 (opcional: también se puede correr con H2 en memoria)
 - No hace falta instalar Maven: el proyecto trae Maven Wrapper (`mvnw` / `mvnw.cmd`)
 
+## ⚠️ Antes de iniciar: configurar `JWT_SECRETO` (una sola vez)
+
+La clave que firma los tokens JWT **no está en el repositorio** (por seguridad). Si no la configuras,
+el backend igual arranca, pero inventa una clave nueva cada vez que se inicia, y entonces:
+
+- **Cada vez que reinicias el backend, todos quedan deslogueados** (los tokens viejos dejan de servir).
+- El frontend muestra "Tu sesión expiró" y hay que volver a iniciar sesión.
+- En el log aparece: `No se definió JWT_SECRETO: se usará una clave aleatoria temporal`.
+
+Para evitarlo, guarda la clave **una sola vez** como variable de entorno permanente de Windows (PowerShell):
+
+```powershell
+setx JWT_SECRETO ([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)))
+```
+
+Después **cierra y vuelve a abrir** la terminal (y IntelliJ/VS Code si corres el backend desde ahí),
+porque `setx` solo afecta a las ventanas nuevas. Para comprobar que quedó: `echo $env:JWT_SECRETO`.
+
+- Cada integrante del grupo genera su propia clave en su PC: no hace falta que sea la misma.
+- **Nunca** pegues la clave en `application.properties` ni la subas a GitHub.
+- Solo para una prueba rápida en la terminal actual (se pierde al cerrarla):
+  `$env:JWT_SECRETO = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`
+- En Linux/macOS: `export JWT_SECRETO=$(openssl rand -base64 32)` (agrégalo a `~/.bashrc` para que sea permanente).
+
 ## Cómo ejecutar
 
 ### Con MySQL (perfil por defecto)
@@ -34,21 +58,6 @@ $env:PERFIL="h2"
 ```
 
 Los datos de H2 se pierden al detener la aplicación (se vuelven a cargar los datos iniciales).
-
-### Clave JWT (`JWT_SECRETO`)
-
-La clave para firmar los tokens **no está en el repositorio**. Se entrega con la variable de entorno `JWT_SECRETO`
-(Base64, mínimo 256 bits). Para generar una:
-
-```powershell
-$env:JWT_SECRETO = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-.\mvnw.cmd spring-boot:run
-```
-
-En Linux/macOS: `export JWT_SECRETO=$(openssl rand -base64 32)`.
-
-Si no se define, el servidor genera una **clave aleatoria al iniciar** y lo avisa en el log: funciona igual para
-desarrollo, pero las sesiones se cierran cada vez que se reinicia. Una clave de menos de 256 bits detiene el inicio.
 
 ### Pruebas
 
