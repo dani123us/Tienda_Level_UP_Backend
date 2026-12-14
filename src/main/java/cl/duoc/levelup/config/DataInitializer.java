@@ -47,9 +47,9 @@ public class DataInitializer implements CommandLineRunner {
             cargarProductos();
         }
         if (usuarioRepository.count() == 0) {
-            crearUsuario("19011022K", "Admin", "Level-Up", "admin@duoc.cl", "admin123", Rol.ADMINISTRADOR);
-            crearUsuario("187654321", "Valentina", "Rojas Soto", "vendedor@duoc.cl", "vendedor123", Rol.VENDEDOR);
-            crearUsuario("211234567", "Camila", "Pérez Muñoz", "cliente@gmail.com", "cliente123", Rol.CLIENTE);
+            crearUsuario("190110222", "Admin", "Level-Up", "admin@duoc.cl", "admin123", Rol.ADMINISTRADOR);
+            crearUsuario("187654327", "Valentina", "Rojas Soto", "vendedor@duoc.cl", "vendedor123", Rol.VENDEDOR);
+            crearUsuario("211234563", "Camila", "Pérez Muñoz", "cliente@gmail.com", "cliente123", Rol.CLIENTE);
             log.info("Usuarios de prueba creados: admin@duoc.cl, vendedor@duoc.cl, cliente@gmail.com");
         }
     }

@@ -59,11 +59,20 @@ public class AuthController {
 
     @PostMapping("/refresh")
     @SecurityRequirements
-    @Operation(summary = "Renovar tokens", description = "Recibe el refresh token y entrega un par nuevo (rotación). Un token de acceso no sirve aquí.")
+    @Operation(summary = "Renovar tokens", description = "Recibe el refresh token y entrega un par nuevo (rotación). Cada refresh se puede usar UNA sola vez; un token de acceso no sirve aquí.")
     @ApiResponse(responseCode = "200", description = "Tokens renovados")
-    @ApiResponse(responseCode = "401", description = "Refresh token inválido o vencido", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "401", description = "Refresh token inválido, vencido o ya usado", content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     public AuthResponse refrescar(@Valid @RequestBody RefreshRequest req) {
         return authService.refrescar(req.refreshToken());
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @SecurityRequirements
+    @Operation(summary = "Cerrar sesión", description = "Invalida el refresh token: ya no se puede usar para renovar.")
+    @ApiResponse(responseCode = "204", description = "Sesión cerrada")
+    public void cerrarSesion(@Valid @RequestBody RefreshRequest req) {
+        authService.cerrarSesion(req.refreshToken());
     }
 
     @GetMapping("/me")

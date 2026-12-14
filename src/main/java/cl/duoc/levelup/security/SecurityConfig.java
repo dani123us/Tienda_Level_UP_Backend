@@ -43,7 +43,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private static final String[] RUTAS_PUBLICAS = {
-            "/api/v1/auth/login", "/api/v1/auth/registro", "/api/v1/auth/refresh",
+            "/api/v1/auth/login", "/api/v1/auth/registro", "/api/v1/auth/refresh", "/api/v1/auth/logout",
             "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
     };
 

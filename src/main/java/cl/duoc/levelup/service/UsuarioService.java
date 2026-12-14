@@ -9,6 +9,7 @@ import cl.duoc.levelup.exception.ReglaNegocioException;
 import cl.duoc.levelup.model.Rol;
 import cl.duoc.levelup.model.Usuario;
 import cl.duoc.levelup.repository.BoletaRepository;
+import cl.duoc.levelup.repository.RefreshTokenRepository;
 import cl.duoc.levelup.repository.UsuarioRepository;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -20,7 +21,8 @@ import java.util.List;
 
 /**
  * Reglas de negocio de los usuarios:
- * correo y RUN únicos, correo en minúsculas, contraseña de 4 a 10 caracteres cifrada con BCrypt,
+ * correo y RUN únicos, RUN con dígito verificador válido, correo en minúsculas,
+ * contraseña de 4 a 10 caracteres cifrada con BCrypt, el registro público solo para mayores de 18 años,
  * un administrador no puede eliminarse ni quitarse el rol, y no se elimina un usuario con boletas.
  */
 @Service
@@ -28,15 +30,18 @@ public class UsuarioService {
 
     private static final int PASSWORD_MIN = 4;
     private static final int PASSWORD_MAX = 10;
+    private static final int EDAD_MINIMA = 18;
 
     private final UsuarioRepository usuarioRepository;
     private final BoletaRepository boletaRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
 
     public UsuarioService(UsuarioRepository usuarioRepository, BoletaRepository boletaRepository,
-                          PasswordEncoder passwordEncoder) {
+                          RefreshTokenRepository refreshTokenRepository, PasswordEncoder passwordEncoder) {
         this.usuarioRepository = usuarioRepository;
         this.boletaRepository = boletaRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -72,6 +77,7 @@ public class UsuarioService {
     @Transactional
     public Usuario registrar(RegistroRequest req) {
         validarPassword(req.password(), true);
+        validarMayorDeEdad(req.fechaNacimiento());
         Usuario usuario = new Usuario();
         copiarDatos(usuario, req.run(), req.nombre(), req.apellidos(), req.correo(), req.fechaNacimiento(),
                 req.region(), req.comuna(), req.direccion(), req.telefono(), null);
@@ -110,6 +116,7 @@ public class UsuarioService {
             throw new ReglaNegocioException("No se puede eliminar a " + usuario.getCorreo()
                     + " porque tiene compras registradas");
         }
+        refreshTokenRepository.deleteByUsuarioId(id);
         usuarioRepository.delete(usuario);
     }
 
@@ -117,12 +124,16 @@ public class UsuarioService {
                              LocalDate fechaNacimiento, String region, String comuna, String direccion,
                              String telefono, Long idActual) {
         String runLimpio = normalizarRun(run);
+        // Se valida al crear o al cambiar el RUN (así se pueden seguir editando usuarios antiguos sin tocar su RUN).
+        boolean runCambio = idActual == null || !runLimpio.equalsIgnoreCase(usuario.getRun());
+        if (runCambio && !ValidadorRun.esValido(runLimpio)) {
+            throw new DatosInvalidosException("run", "El RUN no es válido: revisa los números y el dígito verificador");
+        }
         String correoLimpio = correo.trim().toLowerCase();
 
         usuarioRepository.findByCorreoIgnoreCase(correoLimpio)
                 .filter(otro -> !otro.getId().equals(idActual))
                 .ifPresent(otro -> { throw new ReglaNegocioException("El correo " + correoLimpio + " ya está registrado"); });
-        boolean runCambio = idActual == null || !runLimpio.equalsIgnoreCase(usuario.getRun());
         if (runCambio && usuarioRepository.existsByRunIgnoreCase(runLimpio)) {
             throw new ReglaNegocioException("El RUN " + runLimpio + " ya está registrado");
         }
@@ -148,7 +159,14 @@ public class UsuarioService {
         }
     }
 
-    /** Quita puntos, guion y espacios del RUN y lo deja en mayúsculas (ej: 19.011.022-k → 19011022K). */
+    /** El registro público es solo para mayores de 18 años (se cuenta el cumpleaños exacto). */
+    static void validarMayorDeEdad(LocalDate fechaNacimiento) {
+        if (fechaNacimiento == null || fechaNacimiento.isAfter(LocalDate.now().minusYears(EDAD_MINIMA))) {
+            throw new DatosInvalidosException("fechaNacimiento", "Debes ser mayor de 18 años para registrarte");
+        }
+    }
+
+    /** Quita puntos, guion y espacios del RUN y lo deja en mayúsculas (ej: 19.011.022-2 → 190110222). */
     static String normalizarRun(String run) {
         return run.replaceAll("[.\\-\\s]", "").toUpperCase();
     }

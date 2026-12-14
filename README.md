@@ -35,14 +35,30 @@ $env:PERFIL="h2"
 
 Los datos de H2 se pierden al detener la aplicación (se vuelven a cargar los datos iniciales).
 
+### Clave JWT (`JWT_SECRETO`)
+
+La clave para firmar los tokens **no está en el repositorio**. Se entrega con la variable de entorno `JWT_SECRETO`
+(Base64, mínimo 256 bits). Para generar una:
+
+```powershell
+$env:JWT_SECRETO = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+.\mvnw.cmd spring-boot:run
+```
+
+En Linux/macOS: `export JWT_SECRETO=$(openssl rand -base64 32)`.
+
+Si no se define, el servidor genera una **clave aleatoria al iniciar** y lo avisa en el log: funciona igual para
+desarrollo, pero las sesiones se cierran cada vez que se reinicia. Una clave de menos de 256 bits detiene el inicio.
+
 ### Pruebas
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-32 pruebas: unitarias (descuentos, pago simulado, checkout con Mockito) e integración con MockMvc + H2
-(login, 401, 403, roles, refresh token, checkout pagado y rechazado).
+40 pruebas: unitarias (descuentos, pago simulado, checkout con Mockito, dígito verificador del RUN) e integración
+con MockMvc + H2 (login, 401, 403, roles, refresh token de un solo uso, logout, token falsificado con una clave
+conocida, RUN inválido, menores de edad, checkout pagado y rechazado).
 
 ## Swagger
 
@@ -84,7 +100,8 @@ El detalle guarda una copia del nombre, código y precio del producto, así la b
 |---|---|---|---|
 | POST | `/auth/login` | Login: devuelve `accessToken`, `refreshToken`, `expiraEnSegundos` y `usuario` | Público |
 | POST | `/auth/registro` | Registro de cliente (devuelve tokens) | Público |
-| POST | `/auth/refresh` | Renueva el par de tokens (rotación) | Público (requiere refresh válido) |
+| POST | `/auth/refresh` | Renueva el par de tokens (rotación). Cada refresh sirve **una sola vez** | Público (requiere refresh válido) |
+| POST | `/auth/logout` | Cierra la sesión: el refresh enviado queda inválido (204) | Público |
 | GET | `/auth/me` | Usuario logueado | Autenticado |
 | GET | `/productos?categoria=` | Lista de productos | Público |
 | GET | `/productos/{id}` | Detalle de producto | Público |
@@ -110,14 +127,20 @@ Todos los errores usan el mismo formato:
 
 ## Seguridad
 
-- API **stateless**: no hay sesión en el servidor, el token viaja en `Authorization: Bearer <token>`.
+- API **stateless** para el token de acceso: viaja en `Authorization: Bearer <token>` y no se guarda en el servidor (solo se registra el `jti` de cada refresh token).
 - Tokens firmados con **HS256**. Token de acceso: 15 minutos. Refresh token: 7 días.
   Cada token lleva el tipo (`acceso` o `refresh`): un refresh no sirve como token de acceso.
 - `JwtAuthFilter` valida el token y **recarga el usuario desde la BD** en cada petición (un cambio de rol se aplica al tiro).
 - Reglas por rol con `@PreAuthorize` en cada método de los controladores.
 - Contraseñas cifradas con **BCrypt**. Las respuestas nunca incluyen la contraseña (se usan DTOs).
 - CORS habilitado solo para `http://localhost:5173` (configurable con `CORS_ORIGENES`).
-- La clave JWT se puede cambiar con la variable de entorno `JWT_SECRETO`.
+- La clave JWT **no está en el código**: se lee de `JWT_SECRETO` o se genera al azar al iniciar (ver arriba).
+  Así nadie puede firmar un token de administrador con una clave publicada.
+- **Refresh token de un solo uso:** cada refresh lleva un identificador (`jti`) que se registra en la tabla
+  `refresh_token`. Al renovar se marca como usado con un `UPDATE` atómico, así que reenviarlo (o enviarlo dos
+  veces a la vez) responde 401. `/auth/logout` también lo invalida.
+- **Registro:** el RUN se valida con su dígito verificador (módulo 11) y solo se aceptan **mayores de 18 años**
+  (400 con el campo `run` o `fechaNacimiento`). La validación también está en el frontend, pero la que manda es la del backend.
 
 ## Lógica de negocio del checkout (`POST /boletas`)
 

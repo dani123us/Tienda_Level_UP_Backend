@@ -103,6 +103,80 @@ class ApiIntegracionTest {
     }
 
     @Test
+    void refreshNoSePuedeReutilizar() throws Exception {
+        String refresh = login("cliente@gmail.com", "cliente123").get("refreshToken").asText();
+
+        // Primer uso: entrega un par nuevo.
+        String cuerpo = mvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + refresh + "\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String nuevoRefresh = json.readTree(cuerpo).get("refreshToken").asText();
+        assertThat(nuevoRefresh).isNotEqualTo(refresh);
+
+        // Segundo uso del MISMO refresh → 401.
+        mvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + refresh + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        // El refresh nuevo sí funciona (una vez).
+        mvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + nuevoRefresh + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void logoutInvalidaElRefreshToken() throws Exception {
+        String refresh = login("cliente@gmail.com", "cliente123").get("refreshToken").asText();
+        mvc.perform(post("/api/v1/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + refresh + "\"}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + refresh + "\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void tokenFirmadoConLaClaveAntiguaDelRepositorioNoSirve() throws Exception {
+        // Esta clave estuvo publicada en el repositorio: un token de administrador firmado con ella debe rechazarse.
+        javax.crypto.SecretKey claveAntigua = io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                io.jsonwebtoken.io.Decoders.BASE64.decode("HGkjlpB0CXA+Uft8YfJJhOyIpogSOjsRKLTkhT2nlyI="));
+        String falso = io.jsonwebtoken.Jwts.builder()
+                .subject("admin@duoc.cl").claim("rol", "ADMINISTRADOR").claim("tipo", "acceso")
+                .expiration(new java.util.Date(System.currentTimeMillis() + 600_000))
+                .signWith(claveAntigua).compact();
+        mvc.perform(conToken(get("/api/v1/usuarios"), falso)).andExpect(status().isUnauthorized());
+    }
+
+    private static final String REGISTRO_BASE = """
+            {"run":"%s","nombre":"Ana","apellidos":"Díaz","correo":"ana@gmail.com","password":"clave1",
+             "fechaNacimiento":"%s","region":"Región Metropolitana","comuna":"Santiago","direccion":"Calle 2"}
+            """;
+
+    @Test
+    void registroRechazaRunConDigitoVerificadorInvalido() throws Exception {
+        for (String run : new String[]{"12.345.678-0", "11111111K", "abc", "1234"}) {
+            mvc.perform(post("/api/v1/auth/registro").contentType(MediaType.APPLICATION_JSON)
+                            .content(REGISTRO_BASE.formatted(run, "2000-01-01")))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.campos.run").exists());
+        }
+    }
+
+    @Test
+    void registroRechazaMenoresDeEdad() throws Exception {
+        String casi18 = java.time.LocalDate.now().minusYears(18).plusDays(1).toString();
+        mvc.perform(post("/api/v1/auth/registro").contentType(MediaType.APPLICATION_JSON)
+                        .content(REGISTRO_BASE.formatted("12.345.678-5", casi18)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.campos.fechaNacimiento").exists());
+        // Justo el día que cumple 18 sí puede registrarse.
+        String cumple18 = java.time.LocalDate.now().minusYears(18).toString();
+        mvc.perform(post("/api/v1/auth/registro").contentType(MediaType.APPLICATION_JSON)
+                        .content(REGISTRO_BASE.formatted("12.345.678-5", cumple18)))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void registroCreaUnClienteYValidaDuplicados() throws Exception {
         String registro = """
                 {"run":"12.345.678-5","nombre":"Pedro","apellidos":"Soto","correo":"Pedro@Gmail.com","password":"clave1",
@@ -278,7 +352,7 @@ class ApiIntegracionTest {
         String admin = token("admin@duoc.cl", "admin123");
         long idAdmin = login("admin@duoc.cl", "admin123").get("usuario").get("id").asLong();
         String datos = """
-                {"run":"19011022K","nombre":"Admin","apellidos":"Level-Up","correo":"admin@duoc.cl","password":"",
+                {"run":"190110222","nombre":"Admin","apellidos":"Level-Up","correo":"admin@duoc.cl","password":"",
                  "rol":"Cliente"}
                 """;
         mvc.perform(conToken(put("/api/v1/usuarios/" + idAdmin), admin)
@@ -293,7 +367,7 @@ class ApiIntegracionTest {
     void adminCreaUsuarioConPasswordValida() throws Exception {
         String admin = token("admin@duoc.cl", "admin123");
         String datos = """
-                {"run":"98765432","nombre":"Nuevo","apellidos":"Vendedor","correo":"nuevo@duoc.cl","password":"%s",
+                {"run":"98765433","nombre":"Nuevo","apellidos":"Vendedor","correo":"nuevo@duoc.cl","password":"%s",
                  "rol":"Vendedor"}
                 """;
         mvc.perform(conToken(post("/api/v1/usuarios"), admin)
